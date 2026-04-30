@@ -5,7 +5,6 @@ const DEFAULT_TRUSTED_DOMAINS = Object.freeze([
   "developers.deepgram.com",
   "www.twilio.com",
   "developer.vonage.com",
-  "docs.aws.amazon.com",
   "platform.openai.com",
   "developers.openai.com",
   "support.google.com",

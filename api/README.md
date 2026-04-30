@@ -42,7 +42,35 @@ When running in Plivo mode:
 - `POST /plivo/events` normalizes Plivo call lifecycle events into the existing provider status pipeline.
 - Outbound SMS uses the Plivo Message API with `src`, `dst`, and `text`.
 
+Known Plivo parity gaps are explicit and should stay visible during rollout:
+
+- Voice: native Twilio payment flow is not available on Plivo; payment must use SMS fallback or remain disabled.
+- Voice: DTMF/digit-capture parity should be treated as limited until a live Plivo DTMF webhook path is verified.
+- SMS: inbound SMS, delivery receipts, and status reconciliation are not enabled for Plivo in the current route set.
+
 Keep the Twilio credentials in place if you want a rapid rollback path; switching the provider back to `twilio` will re-enable the original websocket-based flow without redeploying code.
+
+Local Plivo smoke command:
+
+```bash
+npm run smoke:plivo --prefix api
+```
+
+By default this validates local configuration and optional API preflight only. To place a real Plivo call and send a real SMS, configure a public HTTPS `SERVER` or explicit Plivo URLs, set real Plivo credentials and test target numbers, then run:
+
+```bash
+PLIVO_SMOKE_LIVE=1 \
+PLIVO_SMOKE_TO_NUMBER=+15555550123 \
+npm run smoke:plivo --prefix api
+```
+
+Production webhook validation should use `PLIVO_WEBHOOK_VALIDATION=strict` with either API HMAC headers through ingress or `PLIVO_WEBHOOK_SECRET` passed as `x-plivo-webhook-secret`.
+
+Reference docs:
+
+- Plivo Voice Call API: https://www.plivo.com/docs/voice/api/call/overview
+- Plivo Message API: https://www.plivo.com/docs/messaging/api/message/send-a-message
+- Plivo Audio Stream protocol: https://www.plivo.com/docs/voice/audio-streaming/audio-streaming
 
 ## Provider Preflight Gate and Parity Smoke
 
@@ -81,7 +109,7 @@ LIVE_SMOKE=1 npm run parity:providers
 - `CALL_JOB_DLQ_ALERT_THRESHOLD` emits health alerts when open call-job DLQ entries exceed the threshold.
 - `CALL_JOB_DLQ_MAX_REPLAYS` limits replay attempts for a single call-job DLQ entry.
 - `WEBHOOK_TELEGRAM_TIMEOUT_MS` sets Telegram send/edit timeout for notification delivery.
-- `EMAIL_REQUEST_TIMEOUT_MS` sets HTTP timeout for SendGrid/Mailgun/SES provider calls.
+- `EMAIL_REQUEST_TIMEOUT_MS` sets HTTP timeout for SendGrid/Mailgun provider calls.
 - `EMAIL_DLQ_ALERT_THRESHOLD` emits health alerts when open email DLQ entries exceed the threshold.
 - `EMAIL_DLQ_MAX_REPLAYS` limits replay attempts for a single email DLQ entry.
 - Admin DLQ control endpoints:

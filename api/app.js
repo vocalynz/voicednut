@@ -107,8 +107,6 @@ const {
   verifyMiniAppSessionToken,
 } = require("./services/miniappAuth");
 const {
-  AwsConnectAdapter,
-  AwsTtsAdapter,
   PlivoVoiceAdapter,
   VonageVoiceAdapter,
 } = require("./adapters");
@@ -232,11 +230,9 @@ const HMAC_BYPASS_PATH_PREFIXES = [
   "/capture/",
   "/incoming",
   "/plivo/",
-  "/aws/transcripts",
   "/connection",
   "/vonage/stream",
   "/plivo/stream",
-  "/aws/stream",
 ];
 
 let db;
@@ -6924,50 +6920,6 @@ function requireValidTelegramWebhook(req, res, label = "") {
   return true;
 }
 
-function verifyAwsWebhookAuth(req, options = {}) {
-  const { allowQuerySecret = false } = options;
-  const expectedSecret = config.aws?.webhookSecret;
-  const providedHeaderSecret = req?.headers?.["x-aws-webhook-secret"];
-  const providedQuerySecret = allowQuerySecret
-    ? req.query?.awsWebhookSecret || req.query?.secret
-    : null;
-  const providedSecret = providedHeaderSecret || providedQuerySecret;
-  if (expectedSecret) {
-    if (!providedSecret) {
-      return { ok: false, reason: "missing_aws_secret" };
-    }
-    if (!safeCompareSecret(providedSecret, expectedSecret)) {
-      return { ok: false, reason: "invalid_aws_secret" };
-    }
-    return { ok: true, method: "aws_secret" };
-  }
-
-  const hmac = verifyHmacSignature(req);
-  if (hmac.ok && !hmac.skipped) {
-    return { ok: true, method: "hmac" };
-  }
-  if (hmac.skipped) {
-    return { ok: false, reason: "missing_auth_config" };
-  }
-  return { ok: false, reason: hmac.reason || "invalid_hmac" };
-}
-
-function requireValidAwsWebhook(req, res, label = "", options = {}) {
-  const mode = String(config.aws?.webhookValidation || "warn").toLowerCase();
-  if (mode === "off") return true;
-  const verification = verifyAwsWebhookAuth(req, options);
-  if (verification.ok) return true;
-  const path = label || req.originalUrl || req.path || "unknown";
-  console.warn(
-    `⚠️ AWS webhook auth failed for ${path}: ${verification.reason || "unknown"}`,
-  );
-  if (mode === "strict") {
-    res.status(401).send("Unauthorized");
-    return false;
-  }
-  return true;
-}
-
 function verifyPlivoWebhookAuth(req, options = {}) {
   const { allowQuerySecret = false } = options;
   const expectedSecret = config.plivo?.webhookSecret;
@@ -7052,21 +7004,6 @@ function requireValidEmailWebhook(req, res, label = "") {
     return false;
   }
   return true;
-}
-
-function verifyAwsStreamAuth(callSid, req) {
-  const streamAuth = verifyStreamAuth(callSid, req);
-  if (streamAuth.ok || streamAuth.skipped) {
-    return { ok: true, method: "stream_auth" };
-  }
-  const awsFallback = verifyAwsWebhookAuth(req, { allowQuerySecret: true });
-  if (awsFallback.ok) {
-    return { ok: true, method: awsFallback.method };
-  }
-  return {
-    ok: false,
-    reason: streamAuth.reason || awsFallback.reason || "unauthorized",
-  };
 }
 
 function verifyPlivoStreamAuth(callSid, req) {
@@ -12444,12 +12381,9 @@ function syncRuntimeProviderMirrors() {
   currentEmailProvider = getActiveEmailProvider();
   storedEmailProvider = getStoredEmailProvider();
 }
-const awsContactMap = new Map();
 const plivoCallMap = new Map();
 const vonageCallMap = new Map();
 
-let awsConnectAdapter = null;
-let awsTtsAdapter = null;
 let plivoVoiceAdapter = null;
 let vonageVoiceAdapter = null;
 let vonageMappingReconcileTimer = null;
@@ -13584,11 +13518,6 @@ function getEmailProviderReadiness() {
   return {
     sendgrid: !!config.email?.sendgrid?.apiKey,
     mailgun: !!(config.email?.mailgun?.apiKey && config.email?.mailgun?.domain),
-    ses: !!(
-      config.email?.ses?.region &&
-      config.email?.ses?.accessKeyId &&
-      config.email?.ses?.secretAccessKey
-    ),
   };
 }
 
@@ -13892,13 +13821,6 @@ function warnIfMachineDetectionDisabled(context = "") {
   warnedMachineDetection = true;
 }
 
-function getAwsConnectAdapter() {
-  if (!awsConnectAdapter) {
-    awsConnectAdapter = new AwsConnectAdapter(config.aws);
-  }
-  return awsConnectAdapter;
-}
-
 function getVonageVoiceAdapter() {
   if (!vonageVoiceAdapter) {
     vonageVoiceAdapter = new VonageVoiceAdapter(config.vonage);
@@ -13911,13 +13833,6 @@ function getPlivoVoiceAdapter() {
     plivoVoiceAdapter = new PlivoVoiceAdapter(config.plivo);
   }
   return plivoVoiceAdapter;
-}
-
-function getAwsTtsAdapter() {
-  if (!awsTtsAdapter) {
-    awsTtsAdapter = new AwsTtsAdapter(config.aws);
-  }
-  return awsTtsAdapter;
 }
 
 async function endCallForProvider(callSid) {
@@ -13956,16 +13871,6 @@ async function endCallForProvider(callSid) {
     }
     const plivoAdapter = getPlivoVoiceAdapter();
     await plivoAdapter.hangupCall(callUuid);
-    return;
-  }
-
-  if (provider === "aws") {
-    const contactId = callConfig?.provider_metadata?.contact_id;
-    if (!contactId) {
-      throw new Error("AWS contact id not available");
-    }
-    const awsAdapter = getAwsConnectAdapter();
-    await awsAdapter.stopContact({ contactId });
     return;
   }
 
@@ -14359,36 +14264,6 @@ async function speakAndEndCall(callSid, message, reason = "completed") {
 
   const delayMs = estimateSpeechDurationMs(text);
 
-  if (provider === "aws") {
-    try {
-      const ttsAdapter = getAwsTtsAdapter();
-      const voiceId = resolveVoiceModel(callConfig);
-      const { key } = await ttsAdapter.synthesizeToS3(
-        text,
-        voiceId ? { voiceId } : {},
-      );
-      const contactId = callConfig?.provider_metadata?.contact_id;
-      if (contactId) {
-        const awsAdapter = getAwsConnectAdapter();
-        await awsAdapter.enqueueAudioPlayback({ contactId, audioKey: key });
-      }
-      scheduleSpeechTicks(
-        callSid,
-        "agent_speaking",
-        estimateSpeechDurationMs(text),
-        0.5,
-      );
-    } catch (ttsError) {
-      console.error("AWS closing TTS error:", ttsError);
-    }
-    setTimeout(() => {
-      endCallForProvider(callSid).catch((err) =>
-        console.error("End call error:", err),
-      );
-    }, delayMs);
-    return;
-  }
-
   if (provider === "twilio" && !session?.ttsService) {
     try {
       const accountSid = config.twilio.accountSid;
@@ -14489,270 +14364,6 @@ async function recordCallStatus(callSid, status, notificationType, extra = {}) {
       call.user_chat_id,
     );
   }
-}
-
-async function ensureAwsSession(callSid) {
-  if (activeCalls.has(callSid)) {
-    return activeCalls.get(callSid);
-  }
-
-  const callConfig = callConfigurations.get(callSid);
-  const functionSystem = callFunctionSystems.get(callSid);
-  if (!callConfig) {
-    throw new Error(`Missing call configuration for ${callSid}`);
-  }
-  const runtimeRestore = await restoreCallRuntimeState(callSid, callConfig);
-
-  let gptService;
-  if (functionSystem) {
-    gptService = new EnhancedGptService(
-      callConfig.prompt,
-      callConfig.first_message,
-      {
-        db,
-        webhookService,
-        channel: "voice",
-        provider: callConfig?.provider || getCurrentProvider(),
-        traceId: `call:${callSid}`,
-        responsePolicyGate: buildCallResponsePolicyGate(callSid, callConfig),
-      },
-    );
-  } else {
-    gptService = new EnhancedGptService(
-      callConfig.prompt,
-      callConfig.first_message,
-      {
-        db,
-        webhookService,
-        channel: "voice",
-        provider: callConfig?.provider || getCurrentProvider(),
-        traceId: `call:${callSid}`,
-        responsePolicyGate: buildCallResponsePolicyGate(callSid, callConfig),
-      },
-    );
-  }
-
-  gptService.setCallSid(callSid);
-  gptService.setExecutionContext({
-    traceId: `call:${callSid}`,
-    channel: "voice",
-    provider: callConfig?.provider || getCurrentProvider(),
-  });
-  const conversationProfile = resolveConversationProfile({
-    purpose:
-      callConfig?.conversation_profile ||
-      callConfig?.purpose ||
-      callConfig?.business_context?.purpose,
-    prompt: callConfig?.prompt,
-    firstMessage: callConfig?.first_message,
-  });
-  gptService.setCustomerName(
-    callConfig?.customer_name || callConfig?.victim_name,
-  );
-  gptService.setCallProfile(conversationProfile);
-  gptService.setPersonaContext({
-    domain: conversationProfile || "general",
-    channel: "voice",
-    urgency: callConfig?.urgency || "normal",
-  });
-  const intentLine = `Call intent: ${callConfig?.script || "general"} | profile: ${conversationProfile || "general"} | purpose: ${callConfig?.purpose || conversationProfile || "general"} | business: ${callConfig?.business_context?.business_id || callConfig?.business_id || "unspecified"}. Keep replies concise and on-task.`;
-  gptService.setCallIntent(intentLine);
-  const restoredCount = Number(runtimeRestore?.interactionCount || 0);
-  await applyInitialDigitIntent(callSid, callConfig, gptService, restoredCount);
-  configureCallTools(gptService, callSid, callConfig, functionSystem);
-
-  const session = {
-    startTime: new Date(),
-    transcripts: [],
-    gptService,
-    callConfig,
-    functionSystem,
-    personalityChanges: [],
-    interactionCount: restoredCount,
-  };
-
-  gptService.on("gptreply", async (gptReply, icount) => {
-    try {
-      markGptReplyProgress(callSid);
-      setCallPhase(callSid, "active", {
-        source: "aws_gptreply",
-        reason: "agent_response",
-      });
-      if (session?.ending) {
-        return;
-      }
-      const personalityInfo = gptReply.personalityInfo || {};
-
-      webhookService.recordTranscriptTurn(
-        callSid,
-        "agent",
-        gptReply.partialResponse,
-      );
-      webhookService
-        .setLiveCallPhase(callSid, "agent_responding")
-        .catch(() => {});
-
-      try {
-        await db.addTranscript({
-          call_sid: callSid,
-          speaker: "ai",
-          message: gptReply.partialResponse,
-          interaction_count: icount,
-          personality_used: personalityInfo.name || "default",
-          adaptation_data: JSON.stringify(gptReply.adaptationHistory || []),
-        });
-
-        await db.updateCallState(callSid, "ai_responded", {
-          message: gptReply.partialResponse,
-          interaction_count: icount,
-          personality: personalityInfo.name,
-        });
-      } catch (dbError) {
-        console.error("Database error adding AI transcript:", dbError);
-      }
-
-      try {
-        const ttsAdapter = getAwsTtsAdapter();
-        const voiceId = resolveVoiceModel(callConfig);
-        const { key } = await ttsAdapter.synthesizeToS3(
-          gptReply.partialResponse,
-          voiceId ? { voiceId } : {},
-        );
-        const contactId = callConfig?.provider_metadata?.contact_id;
-        if (contactId) {
-          const awsAdapter = getAwsConnectAdapter();
-          await awsAdapter.enqueueAudioPlayback({
-            contactId,
-            audioKey: key,
-          });
-          webhookService
-            .setLiveCallPhase(callSid, "agent_speaking")
-            .catch(() => {});
-          scheduleSpeechTicks(
-            callSid,
-            "agent_speaking",
-            estimateSpeechDurationMs(gptReply.partialResponse),
-            0.55,
-          );
-          scheduleSilenceTimer(callSid);
-        }
-      } catch (ttsError) {
-        console.error("AWS TTS playback error:", ttsError);
-      }
-    } catch (gptReplyError) {
-      console.error("AWS session GPT reply handler error:", gptReplyError);
-    }
-  });
-
-  gptService.on("stall", async (fillerText) => {
-    handleGptStall(callSid, fillerText, async (speechText) => {
-      try {
-        const ttsAdapter = getAwsTtsAdapter();
-        const voiceId = resolveVoiceModel(callConfig);
-        const { key } = await ttsAdapter.synthesizeToS3(
-          speechText,
-          voiceId ? { voiceId } : {},
-        );
-        const contactId = callConfig?.provider_metadata?.contact_id;
-        if (contactId) {
-          const awsAdapter = getAwsConnectAdapter();
-          await awsAdapter.enqueueAudioPlayback({
-            contactId,
-            audioKey: key,
-          });
-          webhookService
-            .setLiveCallPhase(callSid, "agent_speaking")
-            .catch(() => {});
-        }
-      } catch (err) {
-        console.error("AWS filler TTS error:", err);
-      }
-    });
-  });
-
-  activeCalls.set(callSid, session);
-  queuePersistCallRuntimeState(callSid, {
-    interaction_count: session.interactionCount,
-    snapshot: { source: "ensureAwsSession" },
-  });
-
-  try {
-    const initialExpectation = digitService?.getExpectation(callSid);
-    const firstMessage =
-      callConfig.first_message ||
-      (initialExpectation
-        ? digitService.buildDigitPrompt(initialExpectation)
-        : "Hello!");
-    const ttsAdapter = getAwsTtsAdapter();
-    const voiceId = resolveVoiceModel(callConfig);
-    const { key } = await ttsAdapter.synthesizeToS3(
-      firstMessage,
-      voiceId ? { voiceId } : {},
-    );
-    const contactId = callConfig?.provider_metadata?.contact_id;
-    if (contactId) {
-      const awsAdapter = getAwsConnectAdapter();
-      await awsAdapter.enqueueAudioPlayback({
-        contactId,
-        audioKey: key,
-      });
-      webhookService.recordTranscriptTurn(callSid, "agent", firstMessage);
-      webhookService
-        .setLiveCallPhase(callSid, "agent_speaking")
-        .catch(() => {});
-      setCallPhase(callSid, "greeting", {
-        source: "aws_initial_greeting",
-        reason: "initial_prompt",
-      });
-      scheduleGreetingRecoveryWatchdog(callSid, {
-        runtime: "legacy",
-        source: "aws_initial_greeting",
-        recover: async ({ prompt }) => {
-          const recoveryPrompt = String(prompt || GREETING_RECOVERY_DEFAULT_PROMPT).trim();
-          if (!recoveryPrompt) return;
-          const recovery = await ttsAdapter.synthesizeToS3(
-            recoveryPrompt,
-            voiceId ? { voiceId } : {},
-          );
-          const recoveryKey = recovery?.key;
-          if (recoveryKey && contactId) {
-            await awsAdapter.enqueueAudioPlayback({
-              contactId,
-              audioKey: recoveryKey,
-            });
-            webhookService.addLiveEvent(callSid, "🔁 Replaying greeting prompt", {
-              force: true,
-            });
-          }
-        },
-        fallback: async ({ message }) => {
-          await speakAndEndCall(
-            callSid,
-            String(message || GREETING_RECOVERY_DEFAULT_FALLBACK).trim(),
-            "greeting_watchdog_timeout",
-          );
-        },
-      });
-      scheduleSpeechTicks(
-        callSid,
-        "agent_speaking",
-        estimateSpeechDurationMs(firstMessage),
-        0.5,
-      );
-      if (digitService?.hasExpectation(callSid)) {
-        digitService.markDigitPrompted(callSid, gptService, 0, "dtmf", {
-          allowCallEnd: true,
-          prompt_text: firstMessage,
-        });
-        digitService.scheduleDigitTimeout(callSid, gptService, 0);
-      }
-      scheduleSilenceTimer(callSid);
-    }
-  } catch (error) {
-    console.error("AWS first message playback error:", error);
-  }
-
-  return session;
 }
 
 async function startServer(options = {}) {
@@ -18247,303 +17858,6 @@ app.ws("/plivo/stream", async (ws, req) => {
   }
 });
 
-// AWS websocket media handler (external audio forwarder -> Deepgram -> GPT -> Polly)
-app.ws("/aws/stream", (ws, req) => {
-  try {
-    const callSid = req.query?.callSid;
-    const contactId = req.query?.contactId;
-    if (!callSid || !contactId) {
-      ws.close();
-      return;
-    }
-
-    const awsWebhookMode = String(config.aws?.webhookValidation || "warn")
-      .toLowerCase()
-      .trim();
-    if (awsWebhookMode !== "off") {
-      const authResult = verifyAwsStreamAuth(callSid, req);
-      if (!authResult.ok) {
-        console.warn("AWS websocket auth failed", {
-          callSid,
-          contactId,
-          reason: authResult.reason || "unknown",
-        });
-        if (awsWebhookMode === "strict") {
-          ws.close();
-          return;
-        }
-      }
-    }
-
-    const callConfig = callConfigurations.get(callSid);
-	    if (!callConfig) {
-	      ws.close();
-	      return;
-	    }
-	    setCallPhase(callSid, "connected", {
-	      source: "aws_stream_start",
-	      reason: "stream_connected",
-	    });
-
-    if (!callConfig.provider_metadata) {
-      callConfig.provider_metadata = {};
-    }
-    if (!callConfig.provider_metadata.contact_id) {
-      callConfig.provider_metadata.contact_id = contactId;
-    }
-    awsContactMap.set(contactId, callSid);
-
-    const sampleRate = Number(req.query?.sampleRate) || 16000;
-    const encoding = req.query?.encoding || "pcm";
-
-    const transcriptionService = new TranscriptionService({
-      encoding: encoding,
-      sampleRate: sampleRate,
-    });
-
-    const handleSttFailure = async (tag, error) => {
-      if (!callSid) return;
-      console.error(
-        `STT failure (${tag}) for ${callSid}`,
-        error?.message || error || "",
-      );
-      const session = activeCalls.get(callSid);
-      await activateDtmfFallback(
-        callSid,
-        session?.callConfig || callConfig,
-        session?.gptService,
-        session?.interactionCount || interactionCount,
-        tag,
-      );
-    };
-
-    transcriptionService.on("error", (error) => {
-      void handleSttFailure("stt_error", error).catch((sttFailureError) => {
-        console.error("STT fallback activation error:", sttFailureError);
-      });
-    });
-    transcriptionService.on("close", () => {
-      void handleSttFailure("stt_closed").catch((sttFailureError) => {
-        console.error("STT fallback activation error:", sttFailureError);
-      });
-    });
-
-    const sessionPromise = ensureAwsSession(callSid).catch((sessionError) => {
-      console.error("Failed to initialize AWS call session:", sessionError);
-      try {
-        ws.close();
-      } catch {}
-      return null;
-    });
-    let interactionCount = 0;
-
-    transcriptionService.on("utterance", (text) => {
-      clearSilenceTimer(callSid);
-      if (text && text.trim().length > 0) {
-        markGreetingRecoveryProgress(callSid, "aws_utterance");
-        setCallPhase(callSid, "active", {
-          source: "aws_utterance",
-          reason: "user_speaking",
-        });
-        webhookService
-          .setLiveCallPhase(callSid, "user_speaking")
-          .catch(() => {});
-      }
-    });
-
-    transcriptionService.on("transcription", async (text) => {
-      try {
-        if (!text) return;
-        clearSilenceTimer(callSid);
-        markGreetingRecoveryProgress(callSid, "aws_transcription");
-        setCallPhase(callSid, "active", {
-          source: "aws_transcription",
-          reason: "user_transcribed",
-        });
-        const session = await sessionPromise;
-        if (!session?.gptService) {
-          return;
-        }
-        interactionCount = Math.max(
-          interactionCount,
-          Number(session.interactionCount || 0),
-        );
-        const digitFlowGuard = getDigitFlowGuardState(callSid, session?.callConfig);
-        const isDigitIntent =
-          session?.callConfig?.digit_intent?.mode === "dtmf" ||
-          digitFlowGuard.captureActive ||
-          digitFlowGuard.hasExpectation ||
-          digitFlowGuard.hasPlan;
-        const captureActive = digitFlowGuard.captureActive;
-        const otpContext = digitService.getOtpContext(text, callSid);
-        try {
-          await db.addTranscript({
-            call_sid: callSid,
-            speaker: "user",
-            message: otpContext.raw,
-            interaction_count: interactionCount,
-          });
-          await db.updateCallState(callSid, "user_spoke", {
-            message: otpContext.raw,
-            interaction_count: interactionCount,
-            otp_detected: otpContext.otpDetected,
-            last_collected_code: otpContext.codes?.slice(-1)[0] || null,
-            collected_codes: otpContext.codes?.join(", ") || null,
-          });
-        } catch (dbError) {
-          console.error("Database error adding user transcript:", dbError);
-        }
-
-        webhookService.recordTranscriptTurn(callSid, "user", otpContext.raw);
-        if (
-          (isDigitIntent || captureActive) &&
-          otpContext.codes &&
-          otpContext.codes.length &&
-          digitService?.hasExpectation(callSid)
-        ) {
-          const activeExpectation = digitService.getExpectation(callSid);
-          const progress = digitService.formatOtpForDisplay(
-            otpContext.codes[otpContext.codes.length - 1],
-            "progress",
-            activeExpectation?.max_digits,
-          );
-          webhookService.addLiveEvent(callSid, `🔢 ${progress}`, { force: true });
-          const collection = digitService.recordDigits(
-            callSid,
-            otpContext.codes[otpContext.codes.length - 1],
-            {
-              timestamp: Date.now(),
-              source: "spoken",
-              full_input: true,
-              attempt_id: activeExpectation?.attempt_id || null,
-              plan_id: activeExpectation?.plan_id || null,
-              plan_step_index: activeExpectation?.plan_step_index || null,
-              channel_session_id: activeExpectation?.channel_session_id || null,
-            },
-          );
-          await digitService.handleCollectionResult(
-            callSid,
-            collection,
-            session.gptService,
-            interactionCount,
-            "spoken",
-            { allowCallEnd: true },
-          );
-        }
-        if (digitFlowGuard.active) {
-          return;
-        }
-
-        if (
-          shouldCloseConversation(otpContext.maskedForGpt) &&
-          interactionCount >= 1
-        ) {
-          await speakAndEndCall(
-            callSid,
-            CALL_END_MESSAGES.user_goodbye,
-            "user_goodbye",
-          );
-          interactionCount += 1;
-          session.interactionCount = interactionCount;
-          queuePersistCallRuntimeState(callSid, {
-            interaction_count: interactionCount,
-          });
-          return;
-        }
-
-        const getInteractionCount = () => interactionCount;
-        const setInteractionCount = (nextCount) => {
-          interactionCount = nextCount;
-          session.interactionCount = nextCount;
-          queuePersistCallRuntimeState(callSid, {
-            interaction_count: nextCount,
-          });
-        };
-        if (isDigitIntent) {
-          await enqueueGptTask(callSid, async () => {
-            const currentCount = interactionCount;
-            try {
-              await session.gptService.completion(
-                otpContext.maskedForGpt,
-                currentCount,
-              );
-            } catch (gptError) {
-              console.error("GPT completion error:", gptError);
-              webhookService.addLiveEvent(callSid, "⚠️ GPT error, retrying", {
-                force: true,
-              });
-            }
-            setInteractionCount(currentCount + 1);
-          });
-          return;
-        }
-        await processNormalFlowTranscript(
-          callSid,
-          otpContext.maskedForGpt,
-          session.gptService,
-          getInteractionCount,
-          setInteractionCount,
-        );
-      } catch (transcriptionError) {
-        console.error("AWS transcription handler error:", transcriptionError);
-      }
-    });
-
-    ws.on("message", (data) => {
-      if (!data) return;
-      if (Buffer.isBuffer(data)) {
-        transcriptionService.sendBuffer(data);
-        return;
-      }
-      const str = data.toString();
-      try {
-        const payload = JSON.parse(str);
-        if (payload?.audio) {
-          transcriptionService.send(payload.audio);
-        }
-      } catch {
-        // ignore non-JSON text frames
-      }
-    });
-
-    ws.on("close", async () => {
-      transcriptionService.close();
-      try {
-        const session = activeCalls.get(callSid);
-        if (session?.startTime) {
-          await handleCallEnd(callSid, session.startTime);
-        }
-      } catch (closeError) {
-        console.error("AWS websocket close handler error:", closeError);
-      } finally {
-        activeCalls.delete(callSid);
-        callToolInFlight.delete(callSid);
-        await clearCallRuntimeState(callSid);
-        if (digitService) {
-          digitService.clearCallState(callSid);
-        }
-        clearGptQueue(callSid);
-        clearNormalFlowState(callSid);
-	        clearCallEndLock(callSid);
-	        clearSilenceTimer(callSid);
-	        clearGreetingRecoveryWatchdog(callSid, {
-	          clearPhase: false,
-	          source: "aws_ws_close",
-	        });
-        sttFallbackCalls.delete(callSid);
-        streamTimeoutCalls.delete(callSid);
-      }
-    });
-
-    recordCallStatus(callSid, "in-progress", "call_in_progress").catch(
-      () => {},
-    );
-  } catch (error) {
-    console.error("AWS websocket error:", error);
-    ws.close();
-  }
-});
-
 // Enhanced call end handler with adaptation analytics
 async function handleCallEnd(callSid, callStartTime) {
   try {
@@ -19205,81 +18519,6 @@ function buildVonageUnavailableNcco() {
     { action: "hangup" },
   ];
 }
-
-app.post("/aws/transcripts", async (req, res) => {
-  try {
-    if (!requireValidAwsWebhook(req, res, "/aws/transcripts")) {
-      return;
-    }
-    const { callSid, transcript, isPartial } = req.body || {};
-    const normalizedCallSid = String(callSid || "").trim();
-    const normalizedTranscript = String(transcript || "").trim();
-    const partialFlag =
-      isPartial === true ||
-      isPartial === 1 ||
-      String(isPartial || "").toLowerCase() === "true";
-    if (
-      !normalizedCallSid ||
-      !normalizedTranscript ||
-      !isSafeId(normalizedCallSid, { max: 128 })
-    ) {
-      return res
-        .status(400)
-        .json({ success: false, error: "callSid and transcript required" });
-    }
-    if (normalizedTranscript.length > 4000) {
-      return res.status(400).json({
-        success: false,
-        error: "transcript too long",
-      });
-    }
-    if (partialFlag) {
-      return res.status(200).json({ success: true });
-    }
-    const session = await ensureAwsSession(normalizedCallSid);
-    clearSilenceTimer(normalizedCallSid);
-    await db.addTranscript({
-      call_sid: normalizedCallSid,
-      speaker: "user",
-      message: normalizedTranscript,
-      interaction_count: session.interactionCount,
-    });
-    await db.updateCallState(normalizedCallSid, "user_spoke", {
-      message: normalizedTranscript,
-      interaction_count: session.interactionCount,
-    });
-    if (
-      shouldCloseConversation(normalizedTranscript) &&
-      session.interactionCount >= 1
-    ) {
-      await speakAndEndCall(
-        normalizedCallSid,
-        CALL_END_MESSAGES.user_goodbye,
-        "user_goodbye",
-      );
-      session.interactionCount += 1;
-      return res.status(200).json({ success: true });
-    }
-    enqueueGptTask(normalizedCallSid, async () => {
-      const currentCount = session.interactionCount || 0;
-      try {
-        await session.gptService.completion(normalizedTranscript, currentCount);
-      } catch (gptError) {
-        console.error("GPT completion error:", gptError);
-        webhookService.addLiveEvent(normalizedCallSid, "⚠️ GPT error, retrying", {
-          force: true,
-        });
-      }
-      session.interactionCount = currentCount + 1;
-    });
-    res.status(200).json({ success: true });
-  } catch (error) {
-    console.error("AWS transcript webhook error:", error);
-    res
-      .status(500)
-      .json({ success: false, error: "Failed to ingest transcript" });
-  }
-});
 
 // Provider status/update endpoints (admin only)
 function getProviderStateSnapshot() {
@@ -29989,7 +29228,6 @@ registerWebhookRoutes(app, {
   config,
   handleTwilioGatherWebhook,
   requireValidTwilioSignature,
-  requireValidAwsWebhook,
   requireValidPlivoWebhook,
   requireValidEmailWebhook,
   requireValidVonageWebhook,
@@ -30043,7 +29281,6 @@ registerWebhookRoutes(app, {
   getCallConfigurations: () => callConfigurations,
   getCallFunctionSystems: () => callFunctionSystems,
   getCallDirections: () => callDirections,
-  getAwsContactMap: () => awsContactMap,
   getActiveCalls: () => activeCalls,
   handleCallEnd,
   maskPhoneForLog,
@@ -30379,8 +29616,6 @@ module.exports = {
     resolveApiHmacReplayValidationMode,
     resetHmacReplayCacheForTests,
     verifyTelegramWebhookAuth,
-    verifyAwsWebhookAuth,
-    verifyAwsStreamAuth,
     requireValidTwilioSignature,
     requireValidVonageWebhook,
     evaluateProviderPreflightReport,

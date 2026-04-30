@@ -1,0 +1,4 @@
+interface:
+  display_name: "Legacy Code Reader"
+  short_description: "Trace legacy code through execution, state, and hidden contracts"
+  default_prompt: "Use $legacy-code-reader to explain this code by tracing one real path end-to-end from the user's named symptom or entry point when possible. Mark claims as Observed, Inferred, or Unknown, and report Purpose, Execution Flow, State And Data, Hidden Contracts, Branching, Risk Notes, and Safe Refactor Candidates."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Bug Risk Analyzer"
+  short_description: "High-confidence defect review with triggers, impact, and fix direction"
+  default_prompt: "Use $bug-risk-analyzer to review this code. Read the target code and a meaningful adjacent path first, prefer direct evidence over speculation, and return severity-ordered Findings with Location, Trigger, Impact, Why It Happens, Evidence, and Fix Direction, then Open Assumptions, Residual Risk, and Targeted Tests."

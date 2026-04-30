@@ -46,16 +46,6 @@ const SECTIONS = [
     ],
   },
   {
-    comments: ['# AWS media + speech (legacy/optional)'],
-    fields: [
-      { key: 'AWS_REGION', prompt: 'AWS Region', defaultValue: 'us-east-1' },
-      { key: 'AWS_POLLY_VOICE_ID', prompt: 'AWS Polly Voice ID', defaultValue: 'Joanna' },
-      { key: 'AWS_POLLY_OUTPUT_BUCKET', prompt: 'AWS Polly Output Bucket' },
-      { key: 'AWS_POLLY_OUTPUT_PREFIX', prompt: 'AWS Polly Output Prefix', defaultValue: 'tts/' },
-      { key: 'AWS_MEDIA_BUCKET', prompt: 'AWS Media Bucket (recordings)' },
-    ],
-  },
-  {
     comments: ['# Vonage Voice/SMS (required when CALL_PROVIDER=vonage)', '# Provide either the PEM contents (use \\n escapes) or a path to the private key file'],
     fields: [
       { key: 'VONAGE_API_KEY', prompt: 'Vonage API Key' },

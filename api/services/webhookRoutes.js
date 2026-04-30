@@ -55,11 +55,6 @@ const WEBHOOK_AUTH_POLICIES = Object.freeze({
     label: "/webhook/twilio-gather",
     verifier: "requireValidTwilioSignature",
   }),
-  aws_status: Object.freeze({
-    id: "aws_status",
-    label: "/webhook/aws/status",
-    verifier: "requireValidAwsWebhook",
-  }),
   plivo_answer: Object.freeze({
     id: "plivo_answer",
     label: "/plivo/answer",
@@ -1937,95 +1932,6 @@ function createSmsDeliveryWebhookHandler(ctx = {}) {
   };
 }
 
-function createAwsStatusWebhookHandler(ctx = {}) {
-  const {
-    requireValidAwsWebhook,
-    shouldProcessProviderEvent,
-    shouldProcessProviderEventAsync,
-    recordCallStatus,
-  } = ctx;
-  return async function handleAwsStatusWebhook(req, res) {
-    try {
-      if (!requireValidAwsWebhook(req, res, "/webhook/aws/status")) {
-        return;
-      }
-      const { contactId, status, duration, callSid } = req.body || {};
-      const awsContactMap =
-        typeof ctx.getAwsContactMap === "function"
-          ? ctx.getAwsContactMap()
-          : ctx.awsContactMap;
-      const resolvedCallSid =
-        callSid || (contactId ? awsContactMap?.get(contactId) : null);
-      if (!resolvedCallSid) {
-        return res.status(200).send("OK");
-      }
-
-      const dedupePayload = {
-        callSid: resolvedCallSid,
-        contactId: contactId || null,
-        status: String(status || "").toLowerCase() || null,
-        duration: duration || null,
-        timestamp:
-          req.body?.timestamp ||
-          req.body?.eventTimestamp ||
-          req.body?.updatedAt ||
-          null,
-      };
-      const dedupeDecision = await dedupeProviderEvent(
-        shouldProcessProviderEventAsync,
-        shouldProcessProviderEvent,
-        "aws_status",
-        dedupePayload,
-      );
-      if (shouldShortCircuitProviderDedupe(res, dedupeDecision)) {
-        logProviderDedupeFailure("aws_status_dedupe_unavailable", req, dedupeDecision);
-        logProviderDedupeSkip("aws_status_duplicate_ignored", req, dedupeDecision);
-        return;
-      }
-
-      const canonicalEvent = buildCanonicalCallStatusEvent(
-        "aws",
-        req.body || {},
-        { callSid: resolvedCallSid },
-      );
-      if (canonicalEvent.status) {
-        await recordCallStatus(
-          resolvedCallSid,
-          canonicalEvent.status,
-          canonicalEvent.notification_type,
-          {
-            duration: Number.isFinite(Number(canonicalEvent.duration))
-              ? Math.max(0, Math.floor(Number(canonicalEvent.duration)))
-              : duration
-                ? parseInt(duration, 10)
-                : undefined,
-          },
-        );
-        if (canonicalEvent.status === "completed") {
-          const activeCalls =
-            typeof ctx.getActiveCalls === "function"
-              ? ctx.getActiveCalls()
-              : ctx.activeCalls;
-          const session = activeCalls?.get(resolvedCallSid);
-          if (session?.startTime) {
-            await ctx.handleCallEnd(resolvedCallSid, session.startTime);
-          }
-          activeCalls?.delete(resolvedCallSid);
-          const dbRef = getDb(ctx);
-          if (dbRef?.deleteCallRuntimeState) {
-            await dbRef.deleteCallRuntimeState(resolvedCallSid).catch(() => {});
-          }
-        }
-      }
-
-      return res.status(200).send("OK");
-    } catch (error) {
-      console.error("AWS status webhook error:", error);
-      return res.status(200).send("OK");
-    }
-  };
-}
-
 function createVonageEventWebhookHandler(ctx = {}) {
   const {
     requireValidVonageWebhook,
@@ -2772,8 +2678,6 @@ function registerWebhookRoutes(app, ctx = {}) {
     createEmailUnsubscribeWebhookHandler(ctx);
   const handleSmsDeliveryWebhook =
     ctx.handleSmsDeliveryWebhook || createSmsDeliveryWebhookHandler(ctx);
-  const handleAwsStatusWebhook =
-    ctx.handleAwsStatusWebhook || createAwsStatusWebhookHandler(ctx);
   const handlePlivoAnswer =
     ctx.handlePlivoAnswer || createPlivoAnswerWebhookHandler(ctx);
   const handlePlivoEvent =
@@ -2793,7 +2697,6 @@ function registerWebhookRoutes(app, ctx = {}) {
   app.get("/answer", withWebhookAuth("vonage_answer", handleVonageAnswer));
   app.post("/ve", withWebhookAuth("vonage_event", handleVonageEvent));
   app.post("/event", withWebhookAuth("vonage_event", handleVonageEvent));
-  app.post("/webhook/aws/status", withWebhookAuth("aws_status", handleAwsStatusWebhook));
   app.post(
     "/webhook/call-status",
     withWebhookAuth("twilio_call_status", handleCallStatusWebhook),

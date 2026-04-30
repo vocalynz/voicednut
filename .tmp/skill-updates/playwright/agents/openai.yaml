@@ -1,0 +1,6 @@
+interface:
+  display_name: "Playwright Skill"
+  short_description: "Automate and debug real browser flows with MCP Playwright tools"
+  icon_small: "./assets/playwright-small.svg"
+  icon_large: "./assets/playwright.png"
+  default_prompt: "Use $playwright to automate this browser workflow with MCP Playwright browser tools first. Navigate, snapshot, interact, re-snapshot after UI changes, gather evidence when useful, and only switch to script generation if the user explicitly asks for reusable Playwright code."

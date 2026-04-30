@@ -1,0 +1,4 @@
+interface:
+  display_name: "Intent Codegen"
+  short_description: "Intent-matched codegen with repo-aware structure and verification"
+  default_prompt: "Use $intent-codegen to implement this change. State Goal, Context, Constraints, and Done When; prioritize user-provided paths and errors; confirm installed package versions before third-party integration changes; name the narrow write set; capture ordering or data-shape assumptions; match the existing repo structure; verify the impacted surfaces; and report Intent, Context, Constraints, Assumptions, Write Set, Docs, Changes, Verification, and Risks."

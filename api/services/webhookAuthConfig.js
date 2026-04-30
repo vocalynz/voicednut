@@ -37,17 +37,6 @@ function assertTwilioWebhookAuthConfiguration(config = {}) {
   );
 }
 
-function assertAwsWebhookAuthConfiguration(config = {}) {
-  const mode = normalizeMode(config.aws?.webhookValidation);
-  if (mode !== "strict") return;
-  const hasAwsSecret = hasSecret(config.aws?.webhookSecret);
-  const hasHmacSecret = hasSecret(config.apiAuth?.hmacSecret);
-  if (hasAwsSecret || hasHmacSecret) return;
-  throw new Error(
-    "AWS_WEBHOOK_VALIDATION is strict but no AWS webhook auth secret is configured. Set AWS_WEBHOOK_SECRET or API_SECRET/API_HMAC_SECRET.",
-  );
-}
-
 function assertPlivoWebhookAuthConfiguration(config = {}) {
   const mode = normalizeMode(config.plivo?.webhookValidation);
   if (mode !== "strict") return;
@@ -76,7 +65,6 @@ function assertWebhookAuthConfiguration(config = {}) {
   assertVonageWebhookAuthConfiguration(config);
   assertTwilioWebhookAuthConfiguration(config);
   assertPlivoWebhookAuthConfiguration(config);
-  assertAwsWebhookAuthConfiguration(config);
   assertTelegramWebhookAuthConfiguration(config);
 }
 
@@ -86,6 +74,5 @@ module.exports = {
   assertVonageWebhookAuthConfiguration,
   assertTwilioWebhookAuthConfiguration,
   assertPlivoWebhookAuthConfiguration,
-  assertAwsWebhookAuthConfiguration,
   assertTelegramWebhookAuthConfiguration,
 };

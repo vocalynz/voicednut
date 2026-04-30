@@ -461,21 +461,7 @@ const telegramWebhookValidation = telegramWebhookValidationModes.has(
   : isProduction
     ? "strict"
     : "warn";
-const awsWebhookValidationRaw = (
-  readEnv("AWS_WEBHOOK_VALIDATION") || (isProduction ? "strict" : "warn")
-).toLowerCase();
-const awsWebhookValidationModes = new Set(["strict", "warn", "off"]);
-const awsWebhookValidation = awsWebhookValidationModes.has(
-  awsWebhookValidationRaw,
-)
-  ? awsWebhookValidationRaw
-  : isProduction
-    ? "strict"
-    : "warn";
-const awsWebhookSecret = readEnv("AWS_WEBHOOK_SECRET");
-
 const callProvider = ensure("CALL_PROVIDER", "twilio").toLowerCase();
-const awsRegion = ensure("AWS_REGION", "us-east-1");
 const apiSecret = readEnv("API_SECRET");
 const adminApiToken = apiSecret || readEnv("ADMIN_API_TOKEN");
 const complianceModeRaw = (
@@ -1045,14 +1031,6 @@ const sendgridBaseUrl = readEnv("SENDGRID_BASE_URL");
 const mailgunApiKey = readEnv("MAILGUN_API_KEY");
 const mailgunDomain = readEnv("MAILGUN_DOMAIN");
 const mailgunBaseUrl = readEnv("MAILGUN_BASE_URL");
-const sesRegion = readEnv("SES_REGION") || awsRegion;
-const sesAccessKeyId =
-  readEnv("SES_ACCESS_KEY_ID") || readEnv("AWS_ACCESS_KEY_ID");
-const sesSecretAccessKey =
-  readEnv("SES_SECRET_ACCESS_KEY") || readEnv("AWS_SECRET_ACCESS_KEY");
-const sesSessionToken =
-  readEnv("SES_SESSION_TOKEN") || readEnv("AWS_SESSION_TOKEN");
-
 module.exports = {
   platform: {
     provider: callProvider,
@@ -1073,39 +1051,6 @@ module.exports = {
     strictTtsPlay: twilioTtsStrictPlay,
     ttsPrewarmEnabled: twilioTtsPrewarmEnabled,
     webhookValidation: twilioWebhookValidation,
-  },
-  aws: {
-    region: awsRegion,
-    connect: {
-      instanceId: ensure("AWS_CONNECT_INSTANCE_ID", ""),
-      contactFlowId: ensure("AWS_CONNECT_CONTACT_FLOW_ID", ""),
-      queueId: readEnv("AWS_CONNECT_QUEUE_ID"),
-      sourcePhoneNumber: readEnv("AWS_CONNECT_SOURCE_PHONE_NUMBER"),
-      transcriptsQueueUrl: readEnv("AWS_TRANSCRIPTS_QUEUE_URL"),
-      eventBusName: readEnv("AWS_EVENT_BUS_NAME"),
-    },
-    polly: {
-      voiceId: ensure("AWS_POLLY_VOICE_ID", "Joanna"),
-      outputBucket: readEnv("AWS_POLLY_OUTPUT_BUCKET"),
-      outputPrefix: readEnv("AWS_POLLY_OUTPUT_PREFIX") || "tts/",
-    },
-    s3: {
-      mediaBucket:
-        readEnv("AWS_MEDIA_BUCKET") || readEnv("AWS_POLLY_OUTPUT_BUCKET"),
-    },
-    pinpoint: {
-      applicationId: readEnv("AWS_PINPOINT_APPLICATION_ID"),
-      originationNumber:
-        readEnv("AWS_PINPOINT_ORIGINATION_NUMBER") ||
-        readEnv("AWS_CONNECT_SOURCE_PHONE_NUMBER"),
-      region: readEnv("AWS_PINPOINT_REGION") || awsRegion,
-    },
-    transcribe: {
-      languageCode: ensure("AWS_TRANSCRIBE_LANGUAGE_CODE", "en-US"),
-      vocabularyFilterName: readEnv("AWS_TRANSCRIBE_VOCABULARY_FILTER_NAME"),
-    },
-    webhookValidation: awsWebhookValidation,
-    webhookSecret: awsWebhookSecret,
   },
   plivo: {
     authId: readEnv("PLIVO_AUTH_ID"),
@@ -1512,12 +1457,6 @@ module.exports = {
       apiKey: mailgunApiKey,
       domain: mailgunDomain,
       baseUrl: mailgunBaseUrl,
-    },
-    ses: {
-      region: sesRegion,
-      accessKeyId: sesAccessKeyId,
-      secretAccessKey: sesSecretAccessKey,
-      sessionToken: sesSessionToken,
     },
   },
   smsDefaults: {

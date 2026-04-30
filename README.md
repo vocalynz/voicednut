@@ -79,14 +79,10 @@ A comprehensive Telegram bot system for making AI-powered voice calls using Twil
 - Run a local control-plane parity smoke check with:
   - `npm run parity:providers --prefix api`
 
-### Telegram + Legacy AWS Callback Auth
+### Telegram Callback Auth
 
 - Telegram callback endpoint (`POST /webhook/telegram`) now enforces auth in `strict` mode by default in production.
   - Sign requests with API HMAC headers (`x-api-timestamp`, `x-api-signature`).
-- Legacy AWS callback endpoints (`POST /webhook/aws/status`, `POST /aws/transcripts`) enforce auth in `strict` mode by default in production when those routes are still enabled.
-  - Preferred: sign requests with API HMAC headers.
-  - Fallback for forwarders: set `AWS_WEBHOOK_SECRET` and send it in `x-aws-webhook-secret`.
-- Legacy AWS websocket ingress (`WS /aws/stream`) requires stream auth token (`token` + `ts`) or `AWS_WEBHOOK_SECRET` as query/header secret.
 
 ### Queue/Worker Hardening (Recommended for production)
 
@@ -94,7 +90,7 @@ A comprehensive Telegram bot system for making AI-powered voice calls using Twil
 - `CALL_JOB_DLQ_ALERT_THRESHOLD` raises service-health alerts when open call-job DLQ entries exceed a threshold.
 - `CALL_JOB_DLQ_MAX_REPLAYS` caps manual replay attempts per call-job DLQ entry.
 - `WEBHOOK_TELEGRAM_TIMEOUT_MS` bounds Telegram notification API calls.
-- `EMAIL_REQUEST_TIMEOUT_MS` bounds outbound provider requests for SendGrid/Mailgun/SES adapters.
+- `EMAIL_REQUEST_TIMEOUT_MS` bounds outbound provider requests for SendGrid/Mailgun adapters.
 - `EMAIL_DLQ_ALERT_THRESHOLD` raises service-health alerts when open email DLQ entries exceed a threshold.
 - `EMAIL_DLQ_MAX_REPLAYS` caps manual replay attempts per email DLQ entry.
 

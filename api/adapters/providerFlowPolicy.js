@@ -71,10 +71,6 @@ const PROVIDER_FLOW_REGISTRY = Object.freeze({
       label: "Mailgun",
       flows: Object.freeze(["outbound_email", "delivery_events"]),
     }),
-    ses: Object.freeze({
-      label: "AWS SES",
-      flows: Object.freeze(["outbound_email", "delivery_events"]),
-    }),
   }),
 });
 

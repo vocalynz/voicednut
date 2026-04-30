@@ -1,0 +1,4 @@
+interface:
+  display_name: "Git Updated Pusher"
+  short_description: "Stage all, commit as updated, then push"
+  default_prompt: "Use $git-updated-pusher to preview the current branch, worktree status, and target remote first, then stage all changes, commit with message updated, and push the current branch when that all-in scope is intentional."

@@ -1,0 +1,4 @@
+interface:
+  display_name: "Debug Fix Runbook"
+  short_description: "Evidence-first reproduce-isolate-fix workflow"
+  default_prompt: "Use $debug-fix-runbook to reproduce and fix this issue. Start from the user's failing path, verify any provider or SDK behavior against the installed version when relevant, gather evidence before patching, isolate the root cause, and report Reproduction, Root Cause, Fix, Verification, and Regression Guard."

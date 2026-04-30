@@ -1,0 +1,4 @@
+interface:
+  display_name: "Frontend Skill"
+  short_description: "Design visually strong landing pages, websites, apps, and UI"
+  default_prompt: "Use $frontend-skill to choose the right mode first: new branded surface, existing system, or utility workspace. Establish a visual thesis, content plan, interaction thesis, and proof surface, then improve hierarchy, restraint, and motion without fighting the repo's existing design language."

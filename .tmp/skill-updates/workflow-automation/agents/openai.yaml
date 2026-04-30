@@ -1,0 +1,4 @@
+interface:
+  display_name: "Workflow Automation"
+  short_description: "Repeatable engineering workflows with stop conditions and traceability"
+  default_prompt: "Use $workflow-automation to run this workflow. Define stop conditions and pass condition first, prefer narrow-first verification, parallelize only independent read-only steps, checkpoint after each mutation, stop on the first high-signal failure, and report Objective, Stop Conditions, Pass Condition, Steps Run, Results, Fixes Applied, and Next Action."
